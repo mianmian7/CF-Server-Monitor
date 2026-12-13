@@ -354,7 +354,7 @@
               <select v-model="smtpConfig.secure" @change="validateSmtpField('port')" class="form-select">
                 <option value="auto">{{ trans.smtpSecureAuto || 'Auto (by port)' }}</option>
                 <option value="tls">{{ trans.smtpSecureTls || 'Implicit TLS (465)' }}</option>
-                <option value="starttls">{{ trans.smtpSecureStarttls || 'STARTTLS (587)' }}</option>
+                <option value="starttls">STARTTLS (587)</option>
               </select>
             </div>
           </div>
@@ -677,7 +677,10 @@
           <div class="form-group flex-1">
             <label class="form-label">
               {{ trans.customUserAgent }}
-              <HelpTooltip :text="trans.customUserAgentTip" />
+              <HelpTooltip>
+                <span class="help-tooltip-text">{{ trans.customUserAgentTip }}</span>
+                <a class="help-tooltip-link" :href="CUSTOM_USER_AGENT_DOC_URL" target="_blank" rel="noopener noreferrer">{{ trans.customUserAgentDocs }}</a>
+              </HelpTooltip>
             </label>
             <div class="password-input-wrapper">
               <input
@@ -691,13 +694,40 @@
                 data-form-type="other"
                 maxlength="100"
                 :class="['form-input', { 'secret-input-masked': !passwordVisible.ua, 'input-invalid': userAgentInvalid }]"
-                :placeholder="trans.customUserAgentPlaceholder"
+                placeholder="cfsm"
               >
               <button type="button" class="password-toggle" @click="$emit('toggle-password', 'ua')">
                 {{ passwordVisible.ua ? '🙈' : '👁️' }}
               </button>
             </div>
             <p v-if="userAgentInvalid" class="text-red text-sm mt-1">{{ trans.customUserAgentInvalid }}</p>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label class="form-label">
+              {{ trans.appPassword }}
+              <HelpTooltip :text="trans.appPasswordTip" />
+            </label>
+            <div class="password-input-wrapper">
+              <input
+                v-model.trim="settings.app_password"
+                type="text"
+                name="app_password"
+                autocomplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+                :class="['form-input', { 'secret-input-masked': !passwordVisible.appPassword, 'input-invalid': appPasswordInvalid }]"
+                :placeholder="trans.appPasswordPlaceholder"
+              >
+              <button type="button" class="password-toggle" @click="$emit('toggle-password', 'appPassword')">
+                {{ passwordVisible.appPassword ? '🙈' : '👁️' }}
+              </button>
+            </div>
+            <p v-if="appPasswordInvalid" class="text-red text-sm mt-1">{{ trans.appPasswordInvalid }}</p>
           </div>
         </div>
 
@@ -708,7 +738,7 @@
 
         <div class="form-row">
           <div class="form-group flex-1">
-            <label class="form-label">{{ trans.cloudflareAccountId }}</label>
+            <label class="form-label">Cloudflare Account ID</label>
             <input type="text" name="cloudflare_account_id" autocomplete="off" v-model="settings.cloudflare_account_id" class="form-input" :placeholder="trans.cloudflareAccountIdPlaceholder">
           </div>
 
@@ -749,7 +779,7 @@
             data-form-type="other"
             v-model="settings.username"
             class="form-input"
-            :placeholder="trans.usernamePlaceholder"
+            placeholder="admin"
           >
         </div>
 
@@ -806,6 +836,8 @@
 
       </div>
 
+      <PasskeyManager :trans="trans" :api-index="selectedApiIndex" :active="activeTab === 'settings'" :available="passkeyAvailable" />
+
       <div class="settings-section">
         <div class="section-title"><span>▸</span> {{ trans.pingNodes }}</div>
 
@@ -852,7 +884,7 @@
 
     <div class="settings-save-bar">
       <span class="settings-save-hint">{{ trans.saveHint }}</span>
-      <button @click="$emit('save-settings')" class="btn btn-primary btn-lg" :disabled="saving || hasPingNodeErrors || userAgentInvalid">{{ saving ? '⏳' : '💾' }} {{ saving ? trans.saving : trans.saveConfig }}</button>
+      <button @click="$emit('save-settings')" class="btn btn-primary btn-lg" :disabled="saving || hasPingNodeErrors || userAgentInvalid || appPasswordInvalid">{{ saving ? '⏳' : '💾' }} {{ saving ? trans.saving : trans.saveConfig }}</button>
     </div>
   </div>
 </template>
@@ -860,6 +892,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
+import PasskeyManager from './PasskeyManager.vue'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY } from '../../../utils/constants.js'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
 import { LANGUAGES, LANGUAGE_MAP } from '../../../locales'
@@ -867,12 +900,17 @@ import { NOTIFICATION_LANGUAGE_CODES } from '../../../../shared/languages.js'
 
 const languages = LANGUAGES
 
+// 自定义 UA 与 Cloudflare 放行规则的说明见 README「安全建议」章节。
+const CUSTOM_USER_AGENT_DOC_URL = 'https://github.com/huilang-me/CF-Server-Monitor#cloudflare-安全规则拦截'
+
 // 通知语言只支持后端已有文案的语种；选项固定显示各语言原生名称，不随界面语言翻译。
 const notificationLanguages = NOTIFICATION_LANGUAGE_CODES
   .map((code) => LANGUAGE_MAP[code])
   .filter(Boolean)
 
 const props = defineProps({
+  selectedApiIndex: { type: Number, default: 0 },
+  passkeyAvailable: { type: Boolean, default: false },
   trans: { type: Object, required: true },
   settings: { type: Object, required: true },
   servers: { type: Array, default: () => [] },
@@ -1323,13 +1361,13 @@ const setResourceAlertRuleNameInput = (ruleId, input) => {
 }
 
 const resourceAlertMetricOptions = computed(() => [
-  { value: 'cpu', label: props.trans.resourceAlertMetricCpu || 'CPU (%)' },
-  { value: 'ram', label: props.trans.resourceAlertMetricRam || 'RAM (%)' },
-  { value: 'disk', label: props.trans.resourceAlertMetricDisk || 'DISK (%)' },
-  { value: 'netIn', label: props.trans.resourceAlertMetricNetIn || 'NET In (Mbps)' },
-  { value: 'netOut', label: props.trans.resourceAlertMetricNetOut || 'NET Out (Mbps)' },
-  { value: 'tcpConn', label: props.trans.resourceAlertMetricTcp || 'TCP Conn' },
-  { value: 'udpConn', label: props.trans.resourceAlertMetricUdp || 'UDP Conn' }
+  { value: 'cpu', label: 'CPU (%)' },
+  { value: 'ram', label: 'RAM (%)' },
+  { value: 'disk', label: 'DISK (%)' },
+  { value: 'netIn', label: 'NET In (Mbps)' },
+  { value: 'netOut', label: 'NET Out (Mbps)' },
+  { value: 'tcpConn', label: 'TCP Conn' },
+  { value: 'udpConn', label: 'UDP Conn' }
 ])
 
 const resourceAlertIntervalOptions = computed(() => (
@@ -1487,6 +1525,18 @@ const USER_AGENT_ALLOWED_RE = /^[A-Za-z0-9 _.\-/,:;()+=@#*?~]*$/
 const userAgentInvalid = computed(() => {
   const value = String(props.settings.ua ?? '').trim()
   return value.length > 100 || !USER_AGENT_ALLOWED_RE.test(value)
+})
+
+// 与服务端 validateAppPassword 保持一致：留空不启用，启用时 16-32 位可见 ASCII。
+const APP_PASSWORD_MIN_LENGTH = 16
+const APP_PASSWORD_MAX_LENGTH = 32
+const APP_PASSWORD_ALLOWED_RE = /^[\x21-\x7E]*$/
+const appPasswordInvalid = computed(() => {
+  const value = String(props.settings.app_password ?? '').trim()
+  if (!value) return false
+  return value.length < APP_PASSWORD_MIN_LENGTH ||
+    value.length > APP_PASSWORD_MAX_LENGTH ||
+    !APP_PASSWORD_ALLOWED_RE.test(value)
 })
 
 const validatePingNodes = () => !hasPingNodeErrors.value

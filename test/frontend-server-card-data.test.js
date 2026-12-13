@@ -96,6 +96,16 @@ test('server card distinguishes no samples from a failed probe', async () => {
       sysConfig: { custom_bd_name: 'My BGP', node_1_name: 'Tokyo', latency_window: { points: 3 } }
     })
     assert.deepEqual(names.threeNetDetails.value.map(row => row.label), ['My BGP', 'Tokyo', 'Node 2'])
+    const customPanelCount = useServerCardData({
+      server: { ping_ct: false, loss_ct: false, ping_cu: 20, loss_cu: 0, ping_cm: 30, loss_cm: 0, ping_bd: 40, loss_bd: 0 },
+      sysConfig: { theme_options: { three_net_panel_count: 2 }, latency_window: { points: 3 } }
+    })
+    assert.deepEqual(customPanelCount.threeNetDetails.value.map(row => row.key), ['cu', 'cm'])
+    const zeroPanelCount = useServerCardData({
+      server: { ping_ct: 20, loss_ct: 0 },
+      sysConfig: { theme_options: { three_net_panel_count: 0 }, latency_window: { points: 3 } }
+    })
+    assert.equal(zeroPanelCount.hasThreeNetDetails.value, false)
     const disabled = Object.fromEntries(['ct', 'cu', 'cm', 'bd', 'node_1', 'node_2', 'node_3', 'node_4']
       .flatMap(key => [[`ping_${key}`, false], [`loss_${key}`, false]]))
     assert.equal(makeCard(disabled).hasThreeNetDetails.value, false)
